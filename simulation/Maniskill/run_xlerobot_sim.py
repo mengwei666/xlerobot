@@ -26,7 +26,7 @@ def main():
         obs_mode="state",
         control_mode="pd_joint_delta_pos",
         render_mode="human",
-        robot_uids="xlerobot_single",
+        robot_uids="xlerobot",
         num_envs=1,
         sim_backend="auto",
     )

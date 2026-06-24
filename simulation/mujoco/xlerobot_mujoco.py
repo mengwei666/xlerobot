@@ -36,6 +36,9 @@ class XLeRobotController:
         self.last_render_time = time.time()
         self.kp = 1
 
+        # Patch: 替换 viewer 的 key callback，屏蔽与控制键冲突的快捷键
+        self._patch_viewer_key_callback()
+
         self.key_states = {
             "home": False,  # Forward (+x)
             "end": False,  # Backward (-x)
@@ -58,6 +61,29 @@ class XLeRobotController:
             "o": False,  # Right arm joint 3 positive
             "l": False,  # Right arm joint 3 negative
         }
+
+    def _patch_viewer_key_callback(self):
+        """替换 viewer 的 key callback，屏蔽与控制键冲突的快捷键。
+
+        mujoco_viewer 的 _key_callback 在按键释放时触发可视化切换，
+        但 W/S/E/D/I/O/J 等键与手臂控制键重叠，导致每按一次就切换
+        线框/阴影/惯性等显示模式，造成闪屏和画面跳变。
+        """
+        arm_control_keys = {
+            glfw.KEY_Q, glfw.KEY_W, glfw.KEY_E, glfw.KEY_A, glfw.KEY_S, glfw.KEY_D,
+            glfw.KEY_U, glfw.KEY_I, glfw.KEY_O, glfw.KEY_J, glfw.KEY_K, glfw.KEY_L,
+            glfw.KEY_R,  # R 被用在 update_reference 中计算 (虽不是控制键，但也屏蔽以免误触)
+        }
+        original_callback = self.viewer._key_callback
+
+        def _filtered_key_callback(window, key, scancode, action, mods):
+            if key in arm_control_keys:
+                return  # 忽略，这些键用于手臂控制
+            original_callback(window, key, scancode, action, mods)
+
+        glfw.set_key_callback(self.viewer.window, _filtered_key_callback)
+        # 同时保存引用防止被 GC
+        self.viewer._key_callback = _filtered_key_callback
 
     def update_feedback(self):
         """Calculate current yaw angle from quaternion"""
@@ -229,6 +255,8 @@ class XLeRobotController:
         print("Starting XLeRobot keyboard Controller...")
 
         while self.viewer.is_alive:
+            # 每帧处理 GLFW 事件，防止事件队列积压导致 callback 爆发式触发
+            glfw.poll_events()
             self.update_feedback()
             self.update_keyboards()
             self.update_reference()
